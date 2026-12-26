@@ -1,5 +1,13 @@
 const BASE_PATH = window.location.pathname.startsWith('/auth') ? '/auth' : '';
 
+function getCsrfToken() {
+    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+}
+
+function authHeaders(extra = {}) {
+    return Object.assign({ 'X-CSRF-Token': getCsrfToken() }, extra);
+}
+
 
 
 // Проверка ответа на 401
@@ -117,39 +125,50 @@ function renderUsers(users) {
     }
 
     users.forEach(user => {
-        const safeName = user.username.replace(/['"]/g, '');
-        const safeDisplayName = (user.display_name || '').replace(/['"]/g, '');
+        const usernameText = String(user.username || '');
+        const displayNameText = String(user.display_name || '');
         const row = document.createElement('tr');
         row.className = 'user-row';
         
-        // 1. Имя пользователя и отображаемое имя (displayName)
+        // 1. Имя пользователя и отображаемое имя (displayName) — строго через textContent (защита от XSS)
         const tdName = document.createElement('td');
         tdName.className = 'cell-user';
         tdName.setAttribute('data-label', 'Пользователь');
-        let nameHtml = `<div class="user-cell-name">${safeName}</div>`;
-        if (safeDisplayName && safeDisplayName.toLowerCase() !== safeName.toLowerCase()) {
-            nameHtml += `<div class="user-cell-display">${safeDisplayName}</div>`;
+        const nameDiv = document.createElement('div');
+        nameDiv.className = 'user-cell-name';
+        nameDiv.textContent = usernameText;
+        tdName.appendChild(nameDiv);
+        if (displayNameText && displayNameText.toLowerCase() !== usernameText.toLowerCase()) {
+            const dispDiv = document.createElement('div');
+            dispDiv.className = 'user-cell-display';
+            dispDiv.textContent = displayNameText;
+            tdName.appendChild(dispDiv);
         }
-        tdName.innerHTML = nameHtml;
         row.appendChild(tdName);
 
         // 2. Источник учетной записи (Active Directory / Локальный)
         const tdSource = document.createElement('td');
         tdSource.className = 'cell-source';
         tdSource.setAttribute('data-label', 'Источник');
-        if (user.auth_source === 'ldap') {
-            tdSource.innerHTML = `<span class="service-status-badge source-badge ldap-badge">🌐 Active Directory</span>`;
-        } else {
-            tdSource.innerHTML = `<span class="service-status-badge source-badge local-badge">🖥️ Локальный</span>`;
-        }
+        const srcBadge = document.createElement('span');
+        srcBadge.className = user.auth_source === 'ldap' ? 'source-badge ldap-badge' : 'source-badge local-badge';
+        srcBadge.textContent = user.auth_source === 'ldap' ? 'Active Directory' : 'Локальный';
+        tdSource.appendChild(srcBadge);
         row.appendChild(tdSource);
         
         // 3. Роль (кастомный селект с сохранением в БД)
         const tdRole = document.createElement('td');
         tdRole.className = 'cell-role';
         tdRole.setAttribute('data-label', 'Роль');
-        if (user.username === CURRENT_USERNAME) {
-            tdRole.innerHTML = `<span class="status-badge active">${user.role === 'admin' ? 'Администратор' : 'Сотрудник'} <span class="current-user-tag">(Вы)</span></span>`;
+        if (usernameText.toLowerCase() === String(CURRENT_USERNAME || '').toLowerCase()) {
+            const badge = document.createElement('span');
+            badge.className = 'status-badge active';
+            badge.textContent = user.role === 'admin' ? 'Администратор ' : 'Сотрудник ';
+            const tag = document.createElement('span');
+            tag.className = 'current-user-tag';
+            tag.textContent = '(Вы)';
+            badge.appendChild(tag);
+            tdRole.appendChild(badge);
         } else {
             tdRole.classList.add('table-cell-dropdown');
             const dropdown = createCustomDropdown([
@@ -166,27 +185,44 @@ function renderUsers(users) {
         const tdDate = document.createElement('td');
         tdDate.className = 'cell-date';
         tdDate.setAttribute('data-label', 'Создан');
-        tdDate.innerText = user.created_at || '—';
+        tdDate.textContent = user.created_at || 'Нет данных';
         row.appendChild(tdDate);
         
-        // 5. Действия (Сброс пароля для локальных / бейдж для AD + удаление)
+        // 5. Действия (через addEventListener вместо inline onclick)
         const tdActions = document.createElement('td');
         tdActions.className = 'cell-actions text-right';
         tdActions.setAttribute('data-label', 'Действия');
         
-        let actionsHtml = '';
         if (user.auth_source === 'ldap') {
-            actionsHtml += `<span class="btn-action-disabled" title="Пароль управляется в домене Active Directory">🔐 Доменный</span>`;
+            const disabledSpan = document.createElement('span');
+            disabledSpan.className = 'btn-action-disabled';
+            disabledSpan.title = 'Пароль управляется в домене Active Directory';
+            disabledSpan.textContent = 'Доменный';
+            tdActions.appendChild(disabledSpan);
         } else {
-            actionsHtml += `<button onclick="openResetModal(${user.id}, '${safeName}')" class="btn-action-reset" title="Сбросить пароль пользователя">🔑 Сброс пароля</button>`;
+            const resetBtn = document.createElement('button');
+            resetBtn.type = 'button';
+            resetBtn.className = 'btn-action-reset';
+            resetBtn.title = 'Сбросить пароль пользователя';
+            resetBtn.textContent = 'Сброс пароля';
+            resetBtn.addEventListener('click', () => openResetModal(user.id, usernameText));
+            tdActions.appendChild(resetBtn);
         }
         
-        if (user.username === CURRENT_USERNAME) {
-            actionsHtml += `<span class="current-user-tag-btn">Текущий</span>`;
+        if (usernameText.toLowerCase() === String(CURRENT_USERNAME || '').toLowerCase()) {
+            const curSpan = document.createElement('span');
+            curSpan.className = 'current-user-tag-btn';
+            curSpan.textContent = 'Текущий';
+            tdActions.appendChild(curSpan);
         } else {
-            actionsHtml += `<button onclick="deleteUser(${user.id}, '${safeName}')" class="btn-action-revoke" title="Удалить аккаунт">Удалить</button>`;
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn-action-revoke';
+            delBtn.title = 'Удалить аккаунт';
+            delBtn.textContent = 'Удалить';
+            delBtn.addEventListener('click', () => deleteUser(user.id, usernameText));
+            tdActions.appendChild(delBtn);
         }
-        tdActions.innerHTML = actionsHtml;
         row.appendChild(tdActions);
         
         tbody.appendChild(row);
@@ -198,7 +234,7 @@ async function updateUserRole(userId, newRole) {
     try {
         const response = await fetch(`${BASE_PATH}/api/users/update-role/${userId}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ role: newRole })
         });
         
@@ -238,7 +274,7 @@ async function createUser() {
     try {
         const response = await fetch(`${BASE_PATH}/api/users`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            headers: authHeaders({ 'Content-Type': 'application/json', 'Accept': 'application/json' }),
             body: JSON.stringify({ username: username, password: password, role: role })
         });
         
@@ -269,7 +305,7 @@ async function deleteUser(userId, name) {
     try {
         const response = await fetch(`${BASE_PATH}/api/users/delete/${userId}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' }
+            headers: authHeaders({ 'Content-Type': 'application/json' })
         });
         
         if (!checkAuthResponse(response)) return;
@@ -289,7 +325,8 @@ async function deleteUser(userId, name) {
 async function handleLogout() {
     try {
         const response = await fetch(`${BASE_PATH}/logout`, {
-            method: 'POST'
+            method: 'POST',
+            headers: authHeaders()
         });
         if (response.ok) {
             window.location.href = `${BASE_PATH}/login`;
@@ -398,7 +435,7 @@ async function changePassword() {
     try {
         const response = await fetch(`${BASE_PATH}/api/users/change-password`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ old_password: oldPassword, new_password: newPassword })
         });
         
@@ -462,11 +499,11 @@ async function confirmResetPassword() {
     const statusMsg = document.getElementById('resetModalStatus');
     const newPassword = passwordInput ? passwordInput.value.trim() : '';
     
-    if (!newPassword || newPassword.length < 4) {
+    if (!newPassword || newPassword.length < 8) {
         if (statusMsg) {
             statusMsg.style.display = 'block';
             statusMsg.className = 'status-msg error';
-            statusMsg.innerText = 'Пароль должен содержать минимум 4 символа';
+            statusMsg.innerText = 'Пароль должен содержать минимум 8 символов';
         }
         return;
     }
@@ -474,7 +511,7 @@ async function confirmResetPassword() {
     try {
         const response = await fetch(`${BASE_PATH}/api/users/reset-password/${currentResetUserId}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ new_password: newPassword })
         });
         
