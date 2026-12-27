@@ -78,7 +78,7 @@
                     <svg aria-hidden="true" class="compress-icon hidden" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg>
                 </button>
                 <span id="currentUserSpan" class="current-user-name" title="{{ session.get('username') }}">
-                    <span class="user-role-label">Оператор: </span><span class="user-display-login">{{ session.get('username') }}</span>
+                    <span class="user-role-label">Оператор: </span><span class="user-display-login">{{ session.get('display_name') or session.get('username') }}</span>
                 </span>
                 <button type="button" onclick="handleLogout()" class="btn-logout" title="Выйти из системы">Выйти</button>
             </div>
